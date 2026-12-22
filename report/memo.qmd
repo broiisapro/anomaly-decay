@@ -2,7 +2,6 @@
 title: "Anomaly returns after the sample ends and after publication"
 subtitle: "Research-assistant memo on a replication of McLean and Pontiff"
 author: "Moksh Siruvani"
-date: today
 format:
   typst:
     papersize: us-letter
@@ -31,6 +30,11 @@ if str(_repo_root) not in sys.path:
     sys.path.insert(0, str(_repo_root))
 
 from anomaly_decay import reporting
+
+OSAP_VINTAGE = str(reporting.data_config()["osap"]["vintage"])
+MEMO_MONTH_LABEL = reporting.month_label(OSAP_VINTAGE)
+MEMO_YEAR = int(OSAP_VINTAGE[:4])
+MEMO_MONTH = int(OSAP_VINTAGE[4:])
 
 PAPER = reporting.original_paper()
 PAPER_CITATION = PAPER.get("citation", {})
@@ -187,7 +191,17 @@ WINDOW_SIGNS_TEXT = (
 )
 ```
 
-[Report](https://broiisapro.github.io/anomaly-decay/) · [Repository](https://github.com/broiisapro/anomaly-decay)
+```{python}
+#| echo: false
+fence = "`" * 3
+Markdown(
+    f"{fence}{{=typst}}\n"
+    f"#set document(date: datetime(year: {MEMO_YEAR}, month: {MEMO_MONTH}, day: 1))\n"
+    f"{fence}"
+)
+```
+
+`{python} MEMO_MONTH_LABEL` · [Report](https://broiisapro.github.io/anomaly-decay/) · [Repository](https://github.com/broiisapro/anomaly-decay)
 
 # Question
 

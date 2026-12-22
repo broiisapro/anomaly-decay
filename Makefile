@@ -144,6 +144,8 @@ fixture-results: fixture-panel-check
 		--specs $(SPECS) --results-dir $(FIXTURE_RESULTS) --print-headline
 	uv run python -m anomaly_decay.estimate.descriptive --panel $(FIXTURE_PANEL) \
 		--metadata $(FIXTURE_METADATA) --vintage $(VINTAGE) --results-dir $(FIXTURE_RESULTS)
+	uv run python -m anomaly_decay.estimate.predictor_profiles --panel $(FIXTURE_PANEL) \
+		--metadata $(FIXTURE_METADATA) --results-dir $(FIXTURE_RESULTS)
 	uv run python -m anomaly_decay.figures.event_time --results-dir $(FIXTURE_RESULTS)
 	uv run python -m anomaly_decay.figures.distribution --results-dir $(FIXTURE_RESULTS)
 	uv run python -m anomaly_decay.figures.coefplot --results-dir $(FIXTURE_RESULTS)
@@ -153,7 +155,8 @@ fixture-results: fixture-panel-check
 # figures -> the same result stages a second time with every file under
 # data/processed/fixture/results/ required to hash byte-identically -> the committed
 # expectations (panel, expected main.csv to 1e-10) -> report rendered from the fixture
-# results with both output files present.
+# results with both output files present -> the companion page's JSON data in the fixture
+# site -> the rendered-memo and site checks.
 reproduce-fixture:
 	uv run python -m anomaly_decay.data.fetch --verify --manifest-scope fixture
 	$(MAKE) fixture-results
@@ -167,7 +170,9 @@ reproduce-fixture:
 		--output-dir "$(CURDIR)/$(FIXTURE_SITE_DIR)"
 	test -f "$(FIXTURE_SITE_DIR)/index.html"
 	test -f "$(FIXTURE_SITE_DIR)/index.pdf"
-	uv run pytest -q tests/test_memo.py
+	uv run python -m anomaly_decay.site --results-dir $(FIXTURE_RESULTS) \
+		--out $(FIXTURE_SITE_DIR)/data
+	uv run pytest -q tests/test_memo.py tests/test_site.py
 
 # Full online pipeline:
 # fetch -> metadata -> panel -> estimate -> descriptive -> figures -> site.

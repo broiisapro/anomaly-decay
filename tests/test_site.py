@@ -25,6 +25,8 @@ from anomaly_decay.site import SiteError, round_float, write_site_data
 REPO_ROOT = Path(__file__).parents[1]
 RESULTS_DIR = REPO_ROOT / "results"
 FIXTURE_RESULTS = REPO_ROOT / "tests" / "fixtures" / "results_fixture"
+FIXTURE_PANEL_FILE = REPO_ROOT / "tests" / "fixtures" / "panel_fixture.parquet"
+FIXTURE_SITE_DIR = REPO_ROOT / "data" / "processed" / "fixture" / "_site"
 PROFILE_INPUTS = ("predictor_info.csv", "predictor_summary.csv", "predictor_event_time.csv")
 
 requires_full_results = pytest.mark.skipif(
@@ -270,6 +272,22 @@ def test_signalname_that_is_not_a_file_name_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(SiteError, match="cannot be used as file names"):
         write_site_data(results, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_fixture_site_has_companion_data_for_every_panel_predictor() -> None:
+    """`make reproduce-fixture` must also build the companion page's JSON data."""
+    if not (FIXTURE_SITE_DIR / "index.html").is_file():
+        pytest.skip("run `make reproduce-fixture` first")
+    data = FIXTURE_SITE_DIR / "data"
+    panel = pl.read_parquet(FIXTURE_PANEL_FILE)
+    expected = sorted(panel["signalname"].unique().to_list())
+    assert len(expected) == 15
+
+    files = sorted(path.stem for path in (data / "predictors").glob("*.json"))
+    assert files == expected
+    assert [row["signalname"] for row in _index(data)] == expected
+    for name in expected:
+        assert _profile(data, name)["signalname"] == name
 
 
 @requires_full_results

@@ -22,6 +22,7 @@ a predictor-portfolio with a non-positive in-sample mean) do not occur in the re
 from __future__ import annotations
 
 import argparse
+import logging
 import shutil
 import sys
 from collections.abc import Sequence
@@ -76,6 +77,17 @@ PORT_COLUMNS: tuple[str, ...] = (
 CSV_OVERRIDES: dict[str, pl.DataTypeClass] = {"port": pl.Utf8, "date": pl.Utf8}
 
 
+logger = logging.getLogger(__name__)
+
+
+def _configure_logging(verbose: bool) -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.handlers = [handler]
+    logger.setLevel(logging.INFO if verbose else logging.WARNING)
+    logger.propagate = False
+
+
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
@@ -116,7 +128,7 @@ def _from_osap(repo_root: Path, fixtures_dir: Path) -> None:
         if missing:
             # Real coverage: only 179 of 212 predictors have deciles long-short rows;
             # a predictor without them is absent from this file by construction.
-            print(f"port_{name}.csv: no LS rows for {missing} (real coverage, not padded)")
+            logger.info("port_%s.csv: no LS rows for %s (real coverage, not padded)", name, missing)
         write_csv_canonical(
             subset,
             fixtures_dir / "data" / "osap" / str(VINTAGE) / f"port_{name}.csv",
@@ -162,7 +174,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", choices=("osap",), default="osap")
     parser.add_argument("--fixtures-dir", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("-v", "--verbose", action="store_true", help="log progress to stderr")
     args = parser.parse_args(argv)
+    _configure_logging(args.verbose)
 
     repo_root = _repo_root()
     fixtures_dir = args.fixtures_dir.resolve()
@@ -179,7 +193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     _copy_pinned(repo_root, fixtures_dir)
     _write_fixture_source(fixtures_dir, repo_root)
     _write_fixture_manifest(fixtures_dir, repo_root)
-    print(f"fixture source: osap-{VINTAGE}")
+    logger.info("fixture source: osap-%s", VINTAGE)
     return 0
 
 

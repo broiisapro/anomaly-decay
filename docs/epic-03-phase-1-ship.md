@@ -121,7 +121,9 @@ The go-public step ran in this order:
    from the raw cache.
 2. **Secret scan.** A gitleaks scan over the repository found no leaked credentials. The
    repository needs no secrets: there is no deployment key, registry token or API key in the
-   workflows, and `.env.example` states that no secrets are needed.
+   workflows, and `.env.example` states that no secrets are needed. Secret scanning is now
+   automated: #133 added a `secrets` job to `ci.yml` that scans the full git history with gitleaks
+   8.30.1 on pull requests and pushes to `main`, verifying the release binary's published sha256.
 3. **Runner removal.** All self-hosted runners were removed (the runner list is empty) before the
    visibility change. A public repository must not offer a self-hosted runner to pull requests
    from forks, and the hosted checks had already been proven on the switch PR.
@@ -160,7 +162,8 @@ The go-public step ran in this order:
   `--check` verifies it. Changes to its content go through `anomaly_decay/readme.py` and its
   tests, never through a direct edit of the block.
 - **Required checks.** The names `lint`, `types`, `tests` and `reproduce-fixture` are fixed by the
-  `main` ruleset; new checks would be added, not substituted.
+  `main` ruleset; new checks are added, not substituted. `secrets` (#133) and `companion` (#137)
+  run as additional jobs on pull requests and pushes to `main`.
 - **Repository environment.** The `github-pages` environment accepts deployments from `main` and
   from `v*` tags. A re-created environment needs the tag policy again.
 - **Package metadata.** `pyproject.toml` is the single source for the package description, licence,
@@ -182,15 +185,16 @@ The go-public step ran in this order:
   the target was requested in that pull request and the README documented
   `uv run python -m anomaly_decay.readme` in the meantime. The target now exists (added with the
   site work) and runs the same command; the block and its check are unaffected.
-- **Secret scanning is a pre-publication check, not a CI job.** It ran once over the repository
-  before the visibility change; no workflow runs it on later commits.
+- **Secret scanning began as a pre-publication check.** It ran once over the repository before
+  the visibility change; #133 added a `secrets` job to `ci.yml` that runs gitleaks 8.30.1 over
+  the full git history on every pull request and push to `main`.
 
 ## Known limitations and deferred items
 
-- **`dist/` is not ignored.** A one-off `uv build` leaves an untracked `dist/` directory; no build
-  output is committed and `uv build` is not part of any target, so `.gitignore` was left unchanged.
-- **Secret scanning is not automated.** A later commit could introduce a credential without a CI
-  failure; a scanning workflow is the natural follow-up.
+- **The later CI jobs are not required checks.** The `secrets` job (#133) and the `companion`
+  browser-test job (#137) run on pull requests and pushes to `main`, but only `lint`, `types`,
+  `tests` and `reproduce-fixture` are required checks in the repository ruleset. The `companion`
+  job needs network access because the page loads its runtime from a CDN.
 - **The site is updated only on release or manual dispatch.** `main` can be ahead of the published
   site between releases, by design; the site always matches a tag.
 - **Pages settings are not versioned.** The Pages source, the `github-pages` environment's tag

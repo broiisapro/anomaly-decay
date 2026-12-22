@@ -10,7 +10,11 @@ traps — the ``/Pages`` tree node and Typst's ``/PageLabel`` objects.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import zlib
 from pathlib import Path
 
 import pytest
@@ -18,6 +22,7 @@ from anomaly_decay import reporting
 
 REPO_ROOT = reporting.REPO_ROOT
 MEMO_PATH = REPO_ROOT / "report" / "memo.qmd"
+FIXTURE_RESULTS_DIR = REPO_ROOT / "tests" / "fixtures" / "results_fixture"
 FULL_DATA_PDF = REPO_ROOT / "report" / "_site" / "memo.pdf"
 FIXTURE_PDF = REPO_ROOT / "data" / "processed" / "fixture" / "_site" / "memo.pdf"
 FULL_DATA_INDEX_PDF = REPO_ROOT / "report" / "_site" / "index.pdf"
@@ -46,6 +51,18 @@ SECTIONS = (
     "# Caveats",
     "# Next steps",
 )
+PDF_ESCAPES = {
+    "n": 10,
+    "r": 13,
+    "t": 9,
+    "b": 8,
+    "f": 12,
+    "(": 40,
+    ")": 41,
+    "\\": 92,
+}
+QUARTO = shutil.which("quarto")
+requires_quarto = pytest.mark.skipif(QUARTO is None, reason="quarto is not installed")
 
 
 def count_pdf_pages(data: bytes) -> int:
@@ -57,10 +74,149 @@ def count_pdf_pages(data: bytes) -> int:
     return len(PAGE_OBJECT.findall(data))
 
 
+def _pdf_stream(body: bytes) -> bytes:
+    """The decoded bytes of a PDF object's stream (FlateDecode when present)."""
+    if b"stream" not in body:
+        return body
+    header, rest = body.split(b"stream", 1)
+    rest = rest.lstrip(b"\r\n")
+    end = rest.rfind(b"endstream")
+    if end != -1:
+        rest = rest[:end]
+    rest = rest.rstrip(b"\r\n")
+    return zlib.decompress(rest) if b"/FlateDecode" in header else rest
+
+
+def _pdf_literal_strings(content: bytes) -> list[tuple[str | None, bytes]]:
+    """(font alias, bytes) for every literal string in a content stream, in order."""
+    text = content.decode("latin1")
+    tokens: list[tuple[str | None, bytes]] = []
+    font: str | None = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char != "(":
+            if char == "/":
+                match = re.match(r"/([A-Za-z0-9]+)\s+[\d.]+\s+Tf", text[index:])
+                if match:
+                    font = match.group(1)
+                    index += match.end()
+                    continue
+            index += 1
+            continue
+        index += 1
+        buf = bytearray()
+        depth = 1
+        while index < len(text) and depth:
+            char = text[index]
+            if char == "\\":
+                index += 1
+                if index >= len(text):
+                    break
+                escape = text[index]
+                if escape in "01234567":
+                    end = index
+                    while end < len(text) and end < index + 3 and text[end] in "01234567":
+                        end += 1
+                    buf.append(int(text[index:end], 8) & 0xFF)
+                    index = end
+                elif escape in PDF_ESCAPES:
+                    buf.append(PDF_ESCAPES[escape])
+                    index += 1
+                elif escape in "\r\n":
+                    index += 2 if escape == "\r" and text[index + 1 : index + 2] == "\n" else 1
+                else:
+                    buf.append(ord(escape))
+                    index += 1
+                continue
+            if char == "(":
+                depth += 1
+                buf.append(40)
+                index += 1
+                continue
+            if char == ")":
+                depth -= 1
+                index += 1
+                if depth:
+                    buf.append(41)
+                continue
+            buf.append(ord(char))
+            index += 1
+        tokens.append((font, bytes(buf)))
+    return tokens
+
+
+def pdf_text(data: bytes) -> str:
+    """Visible text of a Typst PDF, decoded through its ToUnicode glyph maps."""
+    objects = {
+        int(match.group(1)): match.group(2)
+        for match in re.finditer(rb"(?:^|\n)(\d+) 0 obj\n(.*?)\nendobj", data, re.DOTALL)
+    }
+    cmaps: dict[int, dict[int, str]] = {}
+    for number, body in objects.items():
+        if b"/Type/CMap" not in body:
+            continue
+        cmap_text = _pdf_stream(body).decode("latin1")
+        mapping: dict[int, str] = {}
+        for block in re.findall(r"beginbfchar(.*?)endbfchar", cmap_text, re.DOTALL):
+            for source, target in re.findall(r"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", block):
+                mapping[int(source, 16)] = bytes.fromhex(target).decode("utf-16-be")
+        cmaps[number] = mapping
+    font_cmaps: dict[int, dict[int, str]] = {}
+    for number, body in objects.items():
+        match = re.search(rb"/ToUnicode\s+(\d+)\s+0\s+R", body)
+        if match and int(match.group(1)) in cmaps:
+            font_cmaps[number] = cmaps[int(match.group(1))]
+    parts: list[str] = []
+    for body in objects.values():
+        if not re.search(rb"/Type/Page(?!s)\b", body):
+            continue
+        resources = re.search(rb"/Resources\s+(\d+)\s+0\s+R", body)
+        contents = re.search(rb"/Contents\s+(\d+)\s+0\s+R", body)
+        if resources is None or contents is None:
+            continue
+        font_dict = re.search(rb"/Font<<(.*?)>>", objects[int(resources.group(1))], re.DOTALL)
+        if font_dict is None:
+            continue
+        fonts = {
+            alias.decode("latin1"): int(font)
+            for alias, font in re.findall(rb"/([A-Za-z0-9]+)\s+(\d+)\s+0\s+R", font_dict.group(1))
+        }
+        content = _pdf_stream(objects[int(contents.group(1))])
+        for alias, raw in _pdf_literal_strings(content):
+            cmap = font_cmaps.get(fonts.get(alias or ""))
+            if cmap is None or len(raw) % 2:
+                continue
+            parts.append(
+                "".join(
+                    cmap.get(int.from_bytes(raw[i : i + 2], "big"), "")
+                    for i in range(0, len(raw), 2)
+                )
+            )
+        parts.append("\n")
+    return "".join(parts)
+
+
+def render_fixture_memo(out_dir: Path) -> bytes:
+    """Render the fixture memo into *out_dir* and return its PDF bytes."""
+    assert QUARTO is not None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "ANOMALY_DECAY_RESULTS": str(FIXTURE_RESULTS_DIR)}
+    subprocess.run(
+        [QUARTO, "render", "report/memo.qmd", "--output-dir", str(out_dir)],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return (out_dir / "memo.pdf").read_bytes()
+
+
 def prose_without_numbers(text: str) -> str:
     """The part of *text* where a digit would be a typed result.
 
-    Removes the front matter (the date line lives there), fenced code and inline code
+    Removes the front matter, fenced code and inline code
     (including every ``{python}`` expression), headings, link targets and parenthetical
     citation years. Everything left is prose the reader sees.
     """
@@ -116,7 +272,7 @@ def test_memo_header_names_the_author_and_links_the_report() -> None:
     assert front_matter is not None
     header = front_matter.group(0)
     assert 'author: "Moksh Siruvani"' in header
-    assert "date: today" in header
+    assert "date:" not in header
     assert "typst" in header
     assert "papersize: us-letter" in header
     assert "html" not in header
@@ -166,3 +322,18 @@ def test_memo_pdf_fits_the_two_page_budget(name: str, path: Path) -> None:
         pytest.skip(f"{path} does not exist; run the render that produces it")
     pages = count_pdf_pages(path.read_bytes())
     assert pages <= MAX_PAGES, f"{name} memo is {pages} pages, over the {MAX_PAGES}-page budget"
+
+
+@requires_quarto
+def test_fixture_memo_is_byte_identical_and_dated_from_the_pinned_vintage(
+    tmp_path: Path,
+) -> None:
+    """Two renders seconds apart give the same bytes and the pinned OSAP vintage's month."""
+    # Each quarto render takes a couple of seconds, so the two PDFs are built seconds
+    # apart without an artificial sleep; a wall-clock timestamp would differ between them.
+    first = render_fixture_memo(tmp_path / "first")
+    second = render_fixture_memo(tmp_path / "second")
+    assert second == first
+    vintage = str(reporting.data_config()["osap"]["vintage"])
+    assert reporting.month_label(vintage) in pdf_text(first)
+    assert f"D:{vintage}01000000Z".encode() in first

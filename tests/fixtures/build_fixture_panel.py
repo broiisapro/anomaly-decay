@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -58,6 +59,17 @@ PANEL_FIXTURE_SCHEMA = {
     "umd": pl.Float64,
     "rf": pl.Float64,
 }
+
+
+logger = logging.getLogger(__name__)
+
+
+def _configure_logging(verbose: bool) -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.handlers = [handler]
+    logger.setLevel(logging.INFO if verbose else logging.WARNING)
+    logger.propagate = False
 
 
 def _window(yyyymm: int, first_ym: int, last_ym: int, publication_first_ym: int) -> str:
@@ -198,17 +210,18 @@ def build_fixture_panel(fixtures_dir: Path, out_path: Path | None = None) -> pl.
     )
     panel = panel.sort(["signalname", "portfolio", "yyyymm"])
 
-    print(f"dropped {dropped_null_ret} rows with null ret")
-    print(
-        f"in-sample mean <= 0 for {len(non_positive_means)} predictor-portfolios: "
-        f"{non_positive_means}"
+    logger.info("dropped %d rows with null ret", dropped_null_ret)
+    logger.info(
+        "in-sample mean <= 0 for %d predictor-portfolios: %s",
+        len(non_positive_means),
+        non_positive_means,
     )
-    print(f"panel rows: {panel.height}, predictors: {panel['signalname'].n_unique()}")
+    logger.info("panel rows: %d, predictors: %d", panel.height, panel["signalname"].n_unique())
 
     if out_path is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         panel.write_parquet(out_path)
-        print(f"wrote {out_path}")
+        logger.info("wrote %s", out_path)
     return panel
 
 
@@ -216,7 +229,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fixtures-dir", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--out", type=Path, default=None, help="output parquet path")
+    parser.add_argument("-v", "--verbose", action="store_true", help="log progress to stderr")
     args = parser.parse_args(argv)
+    _configure_logging(args.verbose)
     fixtures_dir = args.fixtures_dir.resolve()
     out = args.out or fixtures_dir / "panel_fixture.parquet"
     if not (fixtures_dir / "data" / "osap" / "202510" / "signal_doc.csv").is_file():

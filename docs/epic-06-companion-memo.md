@@ -35,6 +35,13 @@ the companion page fetches at run time. The Pages workflow builds with `make sit
 continue to write to `data/processed/fixture/_site/` and never touch `report/_site/`, so the
 published site is always built from the committed full-data results.
 
+#136 completed the fixture render: `fixture-results` runs
+`anomaly_decay.estimate.predictor_profiles` so the fixture results contain `predictor_info.csv`
+and `predictor_event_time.csv`, and `make reproduce-fixture` runs `anomaly_decay.site` into
+`data/processed/fixture/_site/data` after the render, writing the same index and per-predictor
+JSON layout for the 15 fixture-panel predictors. The offline gate runs `tests/test_site.py` and
+`tests/test_memo.py` after that step.
+
 #123 added an **Explore and summary** section to the report, after the headline figure, linking
 `companion.html` and `memo.pdf` with relative paths that resolve both on Pages and in a local
 render, and replaced the README's release placeholder with the live site, companion and memo links.
@@ -119,8 +126,11 @@ specification estimates.
 that every predictor in `predictor_info.csv` has a profile file, that the index lists exactly the
 same set, and that every JSON value equals the source CSV rounded to six decimals. The fixture
 variant builds a three-predictor results directory from the committed fictional fixture, so the site
-path runs in CI before the full-data files existed. The module has 11 tests; the full-data ones now
-run because #112 committed the inputs.
+path runs in CI before the full-data files existed. The module has 12 tests; the full-data ones now
+run because #112 committed the inputs, and
+`test_fixture_site_has_companion_data_for_every_panel_predictor` checks the fixture site written
+by `make reproduce-fixture` has a JSON profile for every fixture-panel predictor and an index
+listing exactly those predictors.
 
 The site build was exercised against the full data: 212 profile files plus the index, 452,311 bytes,
 byte-identical on a rebuild, with the JSON step taking well under a second (the Quarto render
@@ -130,12 +140,29 @@ selector to the 15 momentum predictors, and `AM`, `Mom12m` and `Size` show windo
 errors and month counts equal to `results/predictor_summary.csv` at three decimals. A search with no
 match shows a plain "No predictor matches your search" message.
 
+### Companion browser test (#137)
+
+`tests/browser/test_companion_page.py` drives the built `report/_site/` in Chromium with
+`playwright==1.66.1`, a dev dependency. It is marked `browser` and `network` and skipped unless
+`RUN_BROWSER_TESTS=1`; it builds nothing itself and serves the existing site directory on a free
+loopback port both at the root and under the `/anomaly-decay/` base path. It checks that the page
+loads with no console or page errors, that searching `Mom12m` narrows the picker to the two
+matching names, that selecting `Mom12m` shows the in-sample, post-sample and post-publication
+means, standard errors and month counts matching `results/predictor_summary.csv`, that both
+event-year panels render SVGs with a point for every row in `results/predictor_event_time.csv`,
+and that the index and predictor data URLs return 200 under the served base path. The `companion`
+CI job installs Quarto 1.10.19 and Chromium with
+`uv run playwright install --with-deps chromium`, runs `make site`, then runs the test with
+`RUN_BROWSER_TESTS=1`; the default suite skips it. The `companion` job needs network access because
+in Chromium the page loads its Observable runtime from a CDN.
+
 ### RA memo (#113, #114)
 
 `report/memo.qmd` replaces the stub with the memo, rendered only to Typst PDF at
 `report/_site/memo.pdf`. The memo is US Letter at 10pt with 0.7in horizontal and 0.6in
 vertical margins, and it fits two pages. The header carries the title, the subtitle, the author
-(`Moksh Siruvani`), the render date (`date: today`) and links to the live report and the repository.
+(`Moksh Siruvani`), the labelled OSAP data release month (`Data: OSAP October 2025 release` for
+the `202510` release, read from `config/data.toml`) and links to the live report and repository.
 
 The memo follows the format in the issue:
 
@@ -158,7 +185,7 @@ The memo follows the format in the issue:
 
 Every number is computed at render time from `results/` and `config/original_paper.yaml` through
 `anomaly_decay.reporting`; the earlier-vintage label and both interval bounds are read from the
-results files rather than typed. `tests/test_memo.py` strips the front matter (the date line), code
+results files rather than typed. `tests/test_memo.py` strips the front matter, code
 fences, inline expressions, headings, link targets and parenthetical citation years, then asserts
 that no digit remains in the prose. The memo reports, from the committed full-data results:
 
@@ -182,6 +209,22 @@ out both the `/Pages` tree node and Typst's `/PageLabel` objects. The counter is
 synthetic two-page document, against the `/Count` in each rendered report PDF's own page tree, and
 against both built memo PDFs (full-data and fixture), which must each have at most two pages.
 
+The memo is dated from committed inputs, not the render day (#138). `report/memo.qmd` reads the
+pinned OSAP vintage from `config/data.toml` through `reporting.data_config()`, displays
+`Data: OSAP October 2025 release` (from `reporting.month_label(OSAP_VINTAGE)`; #139 added the
+`Data: OSAP ... release` label so the month reads as the data release rather than the memo's
+writing date), and emits a raw Typst block that sets
+`#set document(date: datetime(year: ..., month: ..., day: 1))` from the same vintage. The PDF
+creation and modification timestamps are fixed at `D:20251001000000Z`, so two renders produce
+byte-identical `memo.pdf` files;
+`tests/test_memo.py::test_fixture_memo_is_byte_identical_and_dated_from_the_pinned_vintage`
+renders the fixture memo twice into temporary directories and checks the identical bytes, the
+labelled release text and the fixed timestamp, while
+`test_memo_header_names_the_author_and_links_the_report` asserts the front matter has no `date:`
+key. Quarto 1.10.19 bundles Typst 0.15.1, whose `--creation-timestamp` option and
+`SOURCE_DATE_EPOCH` environment variable fix the same timestamps; setting the date in the document
+keeps every render path fixed without an environment variable.
+
 ## Phase 3 definition of done
 
 The PRD asks for three things, and each is met on the committed results:
@@ -189,13 +232,14 @@ The PRD asks for three things, and each is met on the committed results:
 | Requirement | Evidence |
 |---|---|
 | `make site` builds the companion page | `make site` renders `index.html`, `index.pdf`, `companion.html` and `memo.pdf`, then writes 212 profile JSON files plus `predictors.json` (452,311 bytes) to `report/_site/data/`. `companion.html` fetches the predictor it needs from those files at run time. |
-| `uv run pytest -q tests/test_site.py` checks that every predictor in the panel has a data file in the site build | 11 tests pass. The full-data variant asserts that every one of the 212 predictors in `predictor_info.csv` has a file, that the index lists the same set, and that every value equals `predictor_summary.csv` or `predictor_event_time.csv` rounded to six decimals; the fixture variant runs the same code path in CI before the full-data files exist. |
+| `uv run pytest -q tests/test_site.py` checks that every predictor in the panel has a data file in the site build | 12 tests pass. The full-data variant asserts that every one of the 212 predictors in `predictor_info.csv` has a file, that the index lists the same set, and that every value equals `predictor_summary.csv` or `predictor_event_time.csv` rounded to six decimals; the fixture variant runs the same code path in CI before the full-data files exist, and `test_fixture_site_has_companion_data_for_every_panel_predictor` checks the fixture site written by `make reproduce-fixture`. |
 | The memo PDF exists at `report/_site/memo.pdf` | `pdfinfo` reports 2 pages and 612 × 792 pts (US Letter); the file is produced by both `make report` and `make site`, and the fixture render produces a two-page `data/processed/fixture/_site/memo.pdf` from fixture results. |
 
 The full checkpoint is green: `uv sync --frozen`, `ruff check`, `ruff format --check`,
-`mypy anomaly_decay`, `pytest -q`, `make reproduce-fixture` and `make site` all pass, and the four
-required CI checks (`lint`, `types`, `tests`, `reproduce-fixture`) pass on every Phase 3 pull
-request.
+`mypy anomaly_decay`, `pytest -q`, `make reproduce-fixture` and `make site` all pass. The four
+required CI checks (`lint`, `types`, `tests`, `reproduce-fixture`) pass on every pull request, and
+the later `secrets` (#133) and `companion` (#137) jobs run alongside them without being required
+checks.
 
 ## Key decisions and reasoning
 
@@ -252,7 +296,8 @@ request.
   become null.
 - **Make targets.** `make report` is the full render; `make site` is the published build (render
   first, JSON second); `make reproduce` ends with `make site`; `make reproduce-fixture` renders the
-  site with fixture results into `data/processed/fixture/_site/`. The Pages workflow uploads
+  site with fixture results into `data/processed/fixture/_site/` and writes the companion JSON
+  into `data/processed/fixture/_site/data/`. The Pages workflow uploads
   `report/_site`; a new page must be added to the render list in `report/_quarto.yml` to appear in
   the site and the sitemap.
 - **Memo contract.** `report/memo.qmd` is the single source; `report/_site/memo.pdf` and
@@ -313,20 +358,16 @@ request.
   library from its CDN at page view and the predictor data from local relative URLs; without network
   access the page shows a module error rather than the charts. The data themselves never leave the
   site's own directory.
-- **No automated browser test.** The companion page was checked in headless Chrome under both base
-  paths, including the deep link and the no-match message, but CI does not run a browser; the
-  `tests/test_site.py` checks cover the data contract, not the rendered page.
-- **The fixture companion page has no data files.** Fixture renders check that `companion.html`
-  renders; `make reproduce-fixture` does not run `anomaly_decay.site` into the fixture site, so the
-  fixture page cannot be exercised end to end without adding that step.
+- **The browser test covers one predictor and two base paths.** `tests/browser/test_companion_page.py`
+  searches for and selects `Mom12m` at the root and `/anomaly-decay/` base paths; it does not
+  enumerate all 212 predictors or exercise the `?predictor=` deep link and the no-match message
+  in the browser. It runs in the `companion` CI job, not in the default offline suite, and its
+  Chromium page load depends on the same CDN as the page itself.
 - **The memo is a summary, not the report.** It omits the event-time figure, the weak-split
   interactions and most of the robustness table to stay within two pages; it names the report for
   the full evidence.
 - **The fixture memo uses fictional results.** Its numbers come from `tests/fixtures/results_fixture`
   and are not interpreted; only the full-data memo is a result of the replication.
-- **The memo PDF changes with the render date.** `date: today` makes the PDF differ across days even
-  when `results/` is unchanged, so the memo is not byte-identical across builds; that is intended
-  for a dated memo, and the result files themselves stay byte-identical.
 - **The v1.1.0 release and Pages deployment are not in this document's pull requests.** They are
   release steps taken outside this epic's pull requests; this epic delivers the site, the data, the
   memo and the tests that the release packages.

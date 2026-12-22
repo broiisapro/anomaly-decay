@@ -64,7 +64,7 @@ returns DataFrames rather than bytes, the cache stores a **canonical CSV** writt
 order, sorted by key, LF line endings) and the manifest hashes those files. If Drive refuses downloads for a long
 time, a human can place the canonical files manually and `make verify-hashes` validates them.
 
-**4.2 Vintage.** Pinned to OSAP release `202510` (v2.00, returns through 2024-12), the latest at kickoff.
+**4.2 Vintage.** Pinned to OSAP release `202510` (v2.00, returns through 2024-12), the latest when the vintage was pinned.
 Phase 2 compares against an earlier vintage.
 
 **4.3 Portfolios.** Main series: `op` (each predictor built as in its original paper), long-short rows
@@ -198,12 +198,16 @@ Key: (`signalname`, `portfolio`, `yyyymm`), unique; sorted by key.
 `reproduce` (fetch → metadata → panel → estimate → descriptive → figures → report);
 `reproduce-fixture` (offline: the same stages on `tests/fixtures/data/` into `data/processed/fixture/`, panel compared
 with `tests/fixtures/panel_fixture.parquet`, `main.csv` compared with `tests/fixtures/expected_main_fixture.csv` to
-1e-10, report rendered); `report-fixture`, `report-placeholder`, `lint`, `types`, `test`.
+1e-10, report rendered, companion JSON written into the fixture site, and the memo and site tests run);
+`report-fixture`, `report-placeholder`, `lint`, `types`, `test`.
 
 ## 7. CI
-GitHub Actions; jobs `lint`, `types`, `tests`, `reproduce-fixture` (job IDs are the required-check names).
-Self-hosted macOS ARM64 runners while private (`runs-on: [self-hosted, macOS, ARM64]`, per-branch concurrency
-with cancel-in-progress); GitHub-hosted runners after public release.
+GitHub Actions; jobs `lint`, `types`, `tests`, `reproduce-fixture` (job IDs are the required-check names), plus
+`secrets` (gitleaks 8.30.1 over the full git history; #133) and `companion` (`make site` and the Chromium browser
+test; #137, needs network access because the page loads its runtime from a CDN) on pull requests and pushes to
+`main`. Self-hosted macOS ARM64 runners while private
+(`runs-on: [self-hosted, macOS, ARM64]`, per-branch concurrency with cancel-in-progress); GitHub-hosted runners
+after public release.
 
 ## 8. Pre-registration and the freeze
 `config/specifications.yaml` (12 Phase 1 specifications) and `config/phase2_preregistration.yaml` (bootstrap,

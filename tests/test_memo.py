@@ -328,12 +328,12 @@ def test_memo_pdf_fits_the_two_page_budget(name: str, path: Path) -> None:
 def test_fixture_memo_is_byte_identical_and_dated_from_the_pinned_vintage(
     tmp_path: Path,
 ) -> None:
-    """Two renders seconds apart give the same bytes and the pinned OSAP vintage's month."""
+    """Two renders seconds apart give the same bytes and the labelled pinned vintage."""
     # Each quarto render takes a couple of seconds, so the two PDFs are built seconds
     # apart without an artificial sleep; a wall-clock timestamp would differ between them.
     first = render_fixture_memo(tmp_path / "first")
     second = render_fixture_memo(tmp_path / "second")
     assert second == first
     vintage = str(reporting.data_config()["osap"]["vintage"])
-    assert reporting.month_label(vintage) in pdf_text(first)
+    assert f"Data: OSAP {reporting.month_label(vintage)} release" in pdf_text(first)
     assert f"D:{vintage}01000000Z".encode() in first

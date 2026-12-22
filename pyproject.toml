@@ -32,6 +32,7 @@ dev = [
     "types-requests",
     "jupyter",
     "ipykernel",
+    "playwright==1.66.1",
 ]
 
 [build-system]
@@ -61,4 +62,5 @@ testpaths = ["tests"]
 markers = [
     "network: test may access the network (none should; the suite is offline-only)",
     "realdata: test needs the fetched OSAP cache under data/raw/<vintage> and is skipped without it",
+    "browser: browser test against a built report/_site (needs RUN_BROWSER_TESTS=1 and Chromium)",
 ]

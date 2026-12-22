@@ -33,6 +33,7 @@ from anomaly_decay import reporting
 
 OSAP_VINTAGE = str(reporting.data_config()["osap"]["vintage"])
 MEMO_MONTH_LABEL = reporting.month_label(OSAP_VINTAGE)
+MEMO_DATE_LABEL = f"Data: OSAP {MEMO_MONTH_LABEL} release"
 MEMO_YEAR = int(OSAP_VINTAGE[:4])
 MEMO_MONTH = int(OSAP_VINTAGE[4:])
 
@@ -201,7 +202,7 @@ Markdown(
 )
 ```
 
-`{python} MEMO_MONTH_LABEL` · [Report](https://broiisapro.github.io/anomaly-decay/) · [Repository](https://github.com/broiisapro/anomaly-decay)
+`{python} MEMO_DATE_LABEL` · [Report](https://broiisapro.github.io/anomaly-decay/) · [Repository](https://github.com/broiisapro/anomaly-decay)
 
 # Question
 
